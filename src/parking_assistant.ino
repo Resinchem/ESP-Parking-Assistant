@@ -27,7 +27,7 @@
 #include <DNSServer.h>                  //Captive portal DNS server (for auto-launching: only works on some devices/operating systems)
 #include <Update.h>
 
-#define VERSION "v0.62"
+#define VERSION "v0.63"
 // =======================
 //  GPIO PINS
 // =======================
@@ -2044,6 +2044,25 @@ void publishDiscovery(bool enable) {
   };
   String cleanMac = strMacAddr;
   cleanMac.replace(":", "");
+  // --- Build clean lowercase device slug for HA 2026.4+ default_entity_id (v0.63)---
+  String devSlug = "";
+  bool lastWasUnderscore = false;
+  for (unsigned int i = 0; i < discoveryName.length(); i++) {
+    char c = tolower(discoveryName.charAt(i));
+    if (isalnum(c)) {
+      devSlug += c;
+      lastWasUnderscore = false;
+    } else if (c == ' ' || c == '_') {
+      if (!lastWasUnderscore && devSlug.length() > 0) {
+        devSlug += '_';
+        lastWasUnderscore = true;
+      }
+    }
+  }
+  if (devSlug.endsWith("_")) devSlug.remove(devSlug.length() - 1);
+  if (devSlug.length() == 0) devSlug = "parkasst";
+  // --- END NEW ---
+
   // -------------------------------
   // CORE DISCOVERY PUBLISHING LOOP
   // -------------------------------
@@ -2077,7 +2096,8 @@ void publishDiscovery(bool enable) {
     JsonDocument doc; 
     doc["uniq_id"] = uniqueId;
     doc["name"] = ent.name;
-    doc["object_id"] = sfx;            // Locks programmatic entity identity
+    //doc["object_id"] = sfx;            // Locks programmatic entity identity
+    doc["default_entity_id"] = comp + "." + devSlug + "_" + sfx;
     doc["has_entity_name"] = true;     // Clean masking of redundant device names
 
     if (cat.length() > 0) {
@@ -2094,7 +2114,7 @@ void publishDiscovery(bool enable) {
     dev["ids"][0] = cleanMac; 
     dev["name"] = discoveryName;
     dev["mdl"] = "Parking Assistant"; 
-    dev["mf"] = "ResinChem Tech";
+    dev["mf"] = "Resinchem Tech";
     dev["cu"] = "http://" + baseIP;
     dev["sw"] = VERSION;
 
@@ -2241,10 +2261,31 @@ void publishVersionUpdate() {
   String uniqueId = "ipaddress_" + cleanMac;
   String discoveryTopic = "homeassistant/sensor/" + uniqueId + "/config";
 
+  // --- Build clean lowercase device slug for HA 2026.4+ default_entity_id ---
+  String devSlug = "";
+  bool lastWasUnderscore = false;
+  for (unsigned int i = 0; i < discoveryName.length(); i++) {
+    char c = tolower(discoveryName.charAt(i));
+    if (isalnum(c)) {
+      devSlug += c;
+      lastWasUnderscore = false;
+    } else if (c == ' ' || c == '_') {
+      if (!lastWasUnderscore && devSlug.length() > 0) {
+        devSlug += '_';
+        lastWasUnderscore = true;
+      }
+    }
+  }
+  if (devSlug.endsWith("_")) devSlug.remove(devSlug.length() - 1);
+  if (devSlug.length() == 0) devSlug = "parkasst";
+  // --- END NEW ---
+
+
   JsonDocument doc;
   doc["uniq_id"] = uniqueId;
   doc["name"] = "IP Address";
-  doc["object_id"] = "ipaddress";
+  //doc["object_id"] = "ipaddress";
+  doc["default_entity_id"] = "sensor." + devSlug + "_ipaddress";
   doc["has_entity_name"] = true;
   doc["ent_cat"] = "diagnostic";
   doc["stat_t"] = "stat/" + mqttTopicPub + "/ipaddress";

@@ -1,4 +1,4 @@
-//v0.62
+//v0.63
 // Literal strings
 const char *html_footer = R"literal(
   <footer>
@@ -373,7 +373,7 @@ const char *mainpage = R"literal(
             }, 5000);
           }
           if (!testColorMode) {
-            // Clear existing dropdown options to prevent creating duplicates
+            // Clear existing dropdown options to prevent duplicates
             effectSelect.innerHTML = "";
             if (data.effects) {
               data.effects.forEach(effect => {

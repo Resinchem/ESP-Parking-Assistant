@@ -91,8 +91,8 @@ Calibration Mode|--|Opens a separate page for obtaining raw readings from the se
 
 Setting|Default|Purpose
 ---|:---:|---
-RX Pin|16|The GPIO pin connected to the TFMini's receive or RX pin.
-TX Pin|17|The GPIO pin connected to the TFMini's transmit or TX pin.
+RX Pin|16|The GPIO pin connected to the TFMini's **transmit or TX pin**.
+TX Pin|17|The GPIO pin connected to the TFMini's **receive or RX pin**.
 No Car Debounce|10|Number of cycles that a trigger must continue to activate the system.  See the discussion below.
 Active Park Time|60|Time in seconds, that the system remains active once the vehicle enters a zone and before the system returns to standby/sleep mode.
 Active Exit Time|5|Time in seconds that the system remains active once triggered and when no objects are detected in any zone.  See discussion below.

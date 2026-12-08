@@ -2,7 +2,7 @@
  * ESP32 Parking Assistant
  * Includes captive portal and OTA Updates
  * This provides code for an ESP32 controller and a WS2812b LED strip
- * Last Updated: September, 2026
+ * Last Updated: December, 2026
  * ResinChem Tech - Released under GNU General Public License v3.0.  There is no guarantee or warranty, either expressed or implied, as to the
  * suitability or utilization of this project, or as to the condition of this project, or whether it will be suitable to the users purposes or needs.
  * Use is solely at the end user's risk.
@@ -27,7 +27,7 @@
 #include <DNSServer.h>                  //Captive portal DNS server (for auto-launching: only works on some devices/operating systems)
 #include <Update.h>
 
-#define VERSION "v0.63"
+#define VERSION "v0.64"
 // =======================
 //  GPIO PINS
 // =======================
@@ -274,6 +274,7 @@ String mainPageDistMsg = "";
 bool isBooting = false;
 bool overrideSensors = false;   //Used by MQTT/API to override sensors for manual LED control
 bool mainTestFlag = false;
+unsigned long lastCalibrationPoll = 0;
 bool tfMiniEnabled = false;
 bool blinkOn = false;
 bool blinkSideOn = false;
@@ -575,17 +576,18 @@ void loop() {
   }
   //Handle any web calls
   server.handleClient();
+
   if (onboarding) {
     runOnboardingProcesses();
   } else {
-    if ((!overrideSensors) && (!mainTestFlag)) {
-      //regular code logic here
-      if (mqttEnabled && (WIFIMODE > 0 && WiFi.status() == WL_CONNECTED)) {
-        mqttConnected = client.connected();
+    if (!overrideSensors) {
+      // Auto-clear test mode if browser disconnects (no ping for 2.5 seconds)
+      if (mainTestFlag && (millis() - lastCalibrationPoll > 2500)) {
+          mainTestFlag = false;
       }
-      uint32_t currentMillis = millis();
+      // ALWAYS read sensors here to prevent serial buffer overflow
       int16_t distance = 0;
-      //Attempt to get reading from TFMini
+      
       if (tfMiniEnabled) {
         if (tfmini.getData(distance)) {
           tf_dist = distance * 10;
@@ -593,7 +595,7 @@ void loop() {
           tf_dist = 8888;  //Default value if reading unsuccessful
         }
       } else {
-        tf_dist = 9999;  //Default value if TFMini not enabled (serial connection failed)
+        tf_dist = 9999;
       }
 
       if ((useSideSensor) && (sideSensorPos > 0) && (leftDistance > 0) && (rightDistance > 0)) {
@@ -602,96 +604,102 @@ void loop() {
         vl_side_dist = 0;
       }
 
-      //Determine if car (or other object) present in any zones
-      if (tf_dist <= wakeDistance) {
-        if (!carDetected) {
-          carDetectedCounter ++;
+      // Main LED & MQTT Logic (Skipped during calibration)
+      if (!mainTestFlag) {
+        if (mqttEnabled && (WIFIMODE > 0 && WiFi.status() == WL_CONNECTED)) {
+          mqttConnected = client.connected();
         }
-        if (carDetectedCounter > carDetectedCounterMax) {  //eliminate trigger on noise
-          carDetectedCounter = 0;
-          nocarDetectedCounter = 0;
-          carDetected = true;
-          if (coldStart) {
-            coldStart = false;
-            exitSleepTimerStarted = true;
-            parkSleepTimerStarted = false;
-          } else {
-            exitSleepTimerStarted = false;
-            parkSleepTimerStarted = true;
+        uint32_t currentMillis = millis();
+        //Determine if car (or other object) present in any zones
+        if (tf_dist <= wakeDistance) {
+          if (!carDetected) {
+            carDetectedCounter ++;
           }
-          startTime = currentMillis;
-          FastLED.setBrightness(activeBrightness);
-          isAwake = true;
-          ledState = true;
-        }
-      } else {
-        nocarDetectedCounter ++;
-        if (nocarDetectedCounter > nocarDetectedCounterMax) {  //eliminate trigger on noise
-          if (!exitSleepTimerStarted) {
-            if ((carDetected) || (coldStart)) {
-              exitSleepTimerStarted = true;
+          if (carDetectedCounter > carDetectedCounterMax) {  //eliminate trigger on noise
+            carDetectedCounter = 0;
+            nocarDetectedCounter = 0;
+            carDetected = true;
+            if (coldStart) {
               coldStart = false;
-              startTime = currentMillis;
+              exitSleepTimerStarted = true;
+              parkSleepTimerStarted = false;
+            } else {
+              exitSleepTimerStarted = false;
+              parkSleepTimerStarted = true;
             }
+            startTime = currentMillis;
+            FastLED.setBrightness(activeBrightness);
+            isAwake = true;
+            ledState = true;
           }
-          carDetected = false;
-          carDetectedCounter = 0;
-          nocarDetectedCounter = 0;
-          mqttZone = "Vacant";
-        }
-      }
-
-      //Update LEDs
-      if ((carDetected) && (isAwake)) {
-        if (tf_dist <= backupDistance) {
-          //Beyond minimum distance - flash backup!
-          blinkLEDs(ledColorBackup);
-          mqttZone = "Backup";
-          activeLEDColor = ledColorBackup;
-        } else if (tf_dist <= parkDistance) {  
-          //In desired parked distance
-          fill_solid(LEDs, numLEDs, ledColorParked);
-          mqttZone = "Parked";
-          activeLEDColor = ledColorParked;
-        } else if ((tf_dist > startDistance) && (tf_dist <= wakeDistance)) {
-          //Beyond start distance but within wake distance
-          fill_solid(LEDs, numLEDs, ledColorWake);
-          mqttZone = "Wake";
-          activeLEDColor = ledColorWake;
-        } else if ((tf_dist <= startDistance) && (tf_dist > parkDistance)) {
-          //Update based on selected effect
-          if (ledEffect_m1 == "Out-In") updateOutIn(tf_dist);
-          else if (ledEffect_m1 == "In-Out") updateInOut(tf_dist);
-          else if (ledEffect_m1 == "Full-Strip") updateFullStrip(tf_dist);
-          else if (ledEffect_m1 == "Full-Strip-Inv") updateFullStripInv(tf_dist);
-          else if (ledEffect_m1 == "Solid") updateSolid(tf_dist);
-          
-          mqttZone = "Active";
-          activeLEDColor = ledColorActive;
-          //Check side sensor
-          if (useSideSensor && (vl_side_dist > 0) && (vl_side_dist < 1300)) {
-            // --- LEFT SIDE MOUNT (sideSensorPos == 2) ---
-            if (sideSensorPos == 2) {
-              if (vl_side_dist < leftDistance) blinkSideLEDs(ledColorBackup, 2); // Too far LEFT: Flash LEFT LEDs
-              else if (vl_side_dist > rightDistance) blinkSideLEDs(ledColorBackup, 1); // Too far RIGHT: Flash RIGHT LEDs
-            // --- RIGHT SIDE MOUNT (sideSensorPos == 1) ---
-            } else if (sideSensorPos == 1) {
-              if (vl_side_dist < rightDistance) blinkSideLEDs(ledColorBackup, 1); // Too far RIGHT: Flash RIGHT LEDs
-              else if (vl_side_dist > leftDistance) blinkSideLEDs(ledColorBackup, 2); // Too far LEFT: Flash LEFT LEDs
+        } else {
+          nocarDetectedCounter ++;
+          if (nocarDetectedCounter > nocarDetectedCounterMax) {  //eliminate trigger on noise
+            if (!exitSleepTimerStarted) {
+              if ((carDetected) || (coldStart)) {
+                exitSleepTimerStarted = true;
+                coldStart = false;
+                startTime = currentMillis;
+              }
             }
+            carDetected = false;
+            carDetectedCounter = 0;
+            nocarDetectedCounter = 0;
+            mqttZone = "Vacant";
           }
         }
-      }
-      //Put system to sleep if parking or exit time elapsed 
-      uint32_t elapsedTime = currentMillis - startTime;
-      if (((elapsedTime > (maxOperationTimePark * 1000)) && (parkSleepTimerStarted)) || ((elapsedTime > (maxOperationTimeExit * 1000)) && (exitSleepTimerStarted  ))) {
-        updateSleepMode();
-        forceMQTTUpdate = true;
-        isAwake = false;
-        startTime = currentMillis;
-        exitSleepTimerStarted = false;
-        parkSleepTimerStarted = false;
-      }
+        //Update LEDs
+        if ((carDetected) && (isAwake)) {
+          if (tf_dist <= backupDistance) {
+            //Beyond minimum distance - flash backup!
+            blinkLEDs(ledColorBackup);
+            mqttZone = "Backup";
+            activeLEDColor = ledColorBackup;
+          } else if (tf_dist <= parkDistance) {  
+            //In desired parked distance
+            fill_solid(LEDs, numLEDs, ledColorParked);
+            mqttZone = "Parked";
+            activeLEDColor = ledColorParked;
+          } else if ((tf_dist > startDistance) && (tf_dist <= wakeDistance)) {
+            //Beyond start distance but within wake distance
+            fill_solid(LEDs, numLEDs, ledColorWake);
+            mqttZone = "Wake";
+            activeLEDColor = ledColorWake;
+          } else if ((tf_dist <= startDistance) && (tf_dist > parkDistance)) {
+            //Update based on selected effect
+            if (ledEffect_m1 == "Out-In") updateOutIn(tf_dist);
+            else if (ledEffect_m1 == "In-Out") updateInOut(tf_dist);
+            else if (ledEffect_m1 == "Full-Strip") updateFullStrip(tf_dist);
+            else if (ledEffect_m1 == "Full-Strip-Inv") updateFullStripInv(tf_dist);
+            else if (ledEffect_m1 == "Solid") updateSolid(tf_dist);
+            
+            mqttZone = "Active";
+            activeLEDColor = ledColorActive;
+            //Check side sensor
+            if (useSideSensor && (vl_side_dist > 0) && (vl_side_dist < 1300)) {
+              // --- LEFT SIDE MOUNT (sideSensorPos == 2) ---
+              if (sideSensorPos == 2) {
+                if (vl_side_dist < leftDistance) blinkSideLEDs(ledColorBackup, 2); // Too far LEFT: Flash LEFT LEDs
+                else if (vl_side_dist > rightDistance) blinkSideLEDs(ledColorBackup, 1); // Too far RIGHT: Flash RIGHT LEDs
+              // --- RIGHT SIDE MOUNT (sideSensorPos == 1) ---
+              } else if (sideSensorPos == 1) {
+                if (vl_side_dist < rightDistance) blinkSideLEDs(ledColorBackup, 1); // Too far RIGHT: Flash RIGHT LEDs
+                else if (vl_side_dist > leftDistance) blinkSideLEDs(ledColorBackup, 2); // Too far LEFT: Flash LEFT LEDs
+              }
+            }
+          }
+        }
+        //Put system to sleep if parking or exit time elapsed 
+        uint32_t elapsedTime = currentMillis - startTime;
+        if (((elapsedTime > (maxOperationTimePark * 1000)) && (parkSleepTimerStarted)) || ((elapsedTime > (maxOperationTimeExit * 1000)) && (exitSleepTimerStarted  ))) {
+          updateSleepMode();
+          forceMQTTUpdate = true;
+          isAwake = false;
+          startTime = currentMillis;
+          exitSleepTimerStarted = false;
+          parkSleepTimerStarted = false;
+        }
+      }  
       //Show/Refresh LED Strip
       FastLED.show();
     }
@@ -1777,6 +1785,7 @@ void handleSystem() {
    ------------------- */
 void webCalibratePage() {
   mainTestFlag = true;
+  lastCalibrationPoll = millis();
   String page;
   page.reserve(strlen(calibratepage) + 300);
   page = calibratepage;
@@ -1792,6 +1801,7 @@ void webCalibratePage() {
 
 //--- Function for Calibration Page ---
 void getCalibrationData() {
+  lastCalibrationPoll = millis(); // Reset the timeout watchdog
   int16_t frontDistRaw = 0;
   int16_t frontDistMM = 0;
   int16_t frontDistIN = 0;
@@ -1799,14 +1809,14 @@ void getCalibrationData() {
   int16_t sideDistIN = 0;
   JsonDocument doc;
   if (tfMiniEnabled) {
-    if (tfmini.getData(frontDistRaw)) {
-      frontDistMM = frontDistRaw * 10;
-      float frontDistInTrue = (frontDistMM / 25.4);
-      frontDistIN = round(frontDistInTrue);
+    frontDistMM = tf_dist; // Use the global value updated by loop()
+    if (frontDistMM != 8888 && frontDistMM != 9999) {
+        float frontDistInTrue = (frontDistMM / 25.4);
+        frontDistIN = round(frontDistInTrue);
     } else {
-      frontDistMM = 9999;
-      frontDistIN = 999;
+        frontDistIN = 999;
     }
+
     doc["frontmm"] = frontDistMM;
     doc["frontin"] = frontDistIN;
   } else {
@@ -1814,7 +1824,8 @@ void getCalibrationData() {
     doc["frontin"] = "N/A";
   }
   if (useSideSensor) {
-    sideDistMM = side_sensor.readRangeSingleMillimeters();
+    //sideDistMM = side_sensor.readRangeSingleMillimeters();
+    sideDistMM = vl_side_dist;
     if ((sideDistMM > 0) && (sideDistMM < 1300)) {
       float sideDistInTrue = (sideDistMM / 25.4);
       sideDistIN = round(sideDistInTrue);

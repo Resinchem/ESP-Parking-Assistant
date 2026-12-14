@@ -9,7 +9,7 @@
  */
 #pragma once
 
-#include <Wire.h>
+#include <Wire.h> 
 #include <LittleFS.h>
 #include <TFMPlus.h>                    //https://github.com/budryerson/TFMini-Plus (v1.5.0)
 #include <WiFiClient.h>                 //Arduino ESP Core - creates a client that can connect to an IP address
@@ -27,7 +27,7 @@
 #include <DNSServer.h>                  //Captive portal DNS server (for auto-launching: only works on some devices/operating systems)
 #include <Update.h>
 
-#define VERSION "v0.64"
+#define VERSION "v0.65"
 // =======================
 //  GPIO PINS
 // =======================
@@ -49,7 +49,7 @@
 #define SERIAL_DEBUG 0                  // 0 = Disable (must be disabled if using ESP8266 RX/TX pins), 1 = enable
 #define DNS_PORT 53                     // Standard DNS port of auto-launching captive portal or web app when running in AP Mode
 #define NUM_LEDS_MAX 600                // For initialization - recommend actual max 50 LEDs if built as shown
-#define MILLI_AMPS 5000;                // Default - will be defined during onboarding
+#define MILLI_AMPS 5000                 // Default - will be defined during onboarding
 #define FORMAT_LITTLEFS_IF_FAILED true  // DO NOT CHANGE!!!
 
 //MQTT Handling - needed to handle in main loop and to avoid thread conflicts
@@ -782,7 +782,7 @@ void readConfigFile() {
           tofDat_Pin = json["tof_dat_pin"] | TOF_DAT_PIN;
           tofClk_Pin = json["tof_clk_pin"] | TOF_CLK_PIN;
           onboardLED_Pin = json["onboard_led_pin"] | ONBOARD_LED;
-          milliamps = json["milli_amps"] | MILLI_AMPS;
+          milliamps = constrain((int)(json["milli_amps"] | MILLI_AMPS), 1000, 30000);  //json["milli_amps"] | MILLI_AMPS;
 
           numLEDs = constrain((int)(json["led_count"] | 30), 5, NUM_LEDS_MAX);
           rightLEDWiring = json["right_led_wiring"]|0;
@@ -902,6 +902,7 @@ void writeConfigFile(bool restart_ESP) {
     json["tof_clk_pin"] = tofClk_Pin;
     json["onboard_led_pin"] = onboardLED_Pin;
     json["led_count"] = numLEDs;
+    json["milli_amps"] = constrain(milliamps, 1000, 30000);
     json["right_led_wiring"] = (rightLEDWiring ? 1 : 0);
     json["led_brightness_active"] = defaultBrightness;
     json["led_brightness_sleep"] = sleepBrightness_dflt;

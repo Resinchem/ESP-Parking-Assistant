@@ -1,0 +1,12 @@
+{
+  "name": "ESP Parking Assistant",
+  "version": "0.65",
+  "builds": [
+    {
+      "chipFamily": "ESP32",
+      "parts": [
+        { "path": "ParkingAsst_v0.65_Full.bin", "offset": 0 }
+      ]
+    }
+  ]
+}

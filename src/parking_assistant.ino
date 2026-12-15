@@ -27,7 +27,7 @@
 #include <DNSServer.h>                  //Captive portal DNS server (for auto-launching: only works on some devices/operating systems)
 #include <Update.h>
 
-#define VERSION "v0.65"
+#define VERSION "v0.66"
 // =======================
 //  GPIO PINS
 // =======================
@@ -2050,8 +2050,8 @@ void publishDiscovery(bool enable) {
     // ------------------------------------
     // DIAGNOSTICS CATEGORY (group: "diag")
     // ------------------------------------
-    {"diag", "sensor", "ipaddress", "ipaddress", "IP Address", "diagnostic"},
-    {"diag", "sensor", "macaddress", "macaddress", "MAC Address", "diagnostic"},
+    {"diag", "sensor", "ipaddr", "ipaddr", "IP Address", "diagnostic"},
+    {"diag", "sensor", "macaddr", "macaddr", "MAC Address", "diagnostic"},
     {"diag", "button", "restart", "restart", "Controller Restart", "diagnostic"}
   };
   String cleanMac = strMacAddr;

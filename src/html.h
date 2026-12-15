@@ -1,4 +1,4 @@
-//v0.65
+//v0.66
 // Literal strings
 const char *html_footer = R"literal(
   <footer>
